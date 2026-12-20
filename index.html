@@ -147,6 +147,31 @@ a{color:#20594b}
 
 <div class="panel">
 <h3>七、资料完整性检查标准</h3>
+
+<div class="panel">
+<h3>七、采伐许可证管理</h3>
+<p class="small">上传采伐证照片或 PDF，系统尝试识别证书信息。识别结果需要人工核对。</p>
+
+<label>选择采伐证照片或 PDF（可多选）</label>
+<input type="file" id="permitFiles" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple>
+
+<button onclick="recognizePermits()">上传并识别采伐证</button>
+
+<div id="permitStatus" class="status">尚未上传采伐证。</div>
+
+<div class="grid">
+ <div class="stat">
+  <b id="permitCount">0</b>
+  <span class="small">采伐证数量</span>
+ </div>
+ <div class="stat">
+  <b id="permitArea">0</b>
+  <span class="small">识别面积（公顷）</span>
+ </div>
+</div>
+
+<div id="permitList"></div>
+</div>
 <p class="small">
 系统会检查供应商名称、林地名称、国家地区、木材品种、来源、坐标、边界和证明文件情况。<br>
 检查通过只代表填写项目较完整，不代表 EUDR 尽职调查通过，也不代表木材来源合法。
@@ -601,6 +626,252 @@ function downloadFile(content,name,type){
  a.href=url;a.download=name;
  document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+// ===== 采伐证 OCR 自动识别 =====
+let permitRecords = [];
+
+function loadOCRScript(src) {
+  return new Promise((resolve, reject) => {
+    const existing = [...document.scripts].find(s => s.src === src);
+    if (existing) {
+      resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('识别程序加载失败，请检查网络'));
+    document.head.appendChild(script);
+  });
+}
+
+function extractPermitInfo(text, filename) {
+  const areaMatches = [...text.matchAll(
+    /(\d+(?:\.\d+)?)\s*(公顷|亩|ha|hm²|平方米|m²)/gi
+  )];
+
+  const areas = areaMatches.map(m => {
+    let value = Number(m[1]);
+    const unit = m[2].toLowerCase();
+    if (unit === '亩') value /= 15;
+    if (unit === '平方米' || unit === 'm²') value /= 10000;
+    return { original: m[0], hectares: value };
+  });
+
+  const numberMatch = text.match(
+    /(?:许可证编号|采伐许可证号|证书编号|编号)\s*[:：]?\s*([A-Z0-9\-\/（）()]+)/i
+  );
+
+  const issuerMatch = text.match(
+    /(?:发证机关|发证单位|审批机关)\s*[:：]?\s*([^\n\r]{2,40})/
+  );
+
+  const dateMatches = text.match(
+    /\d{4}[年\-/.]\d{1,2}[月\-/.]\d{1,2}日?/g
+  ) || [];
+
+  return {
+    id: 'P' + Date.now() + Math.random().toString(16).slice(2, 6),
+    filename,
+    number: numberMatch ? numberMatch[1].trim() : '',
+    issuer: issuerMatch ? issuerMatch[1].trim() : '',
+    areas,
+    dates: dateMatches,
+    text,
+    checked: false
+  };
+}
+
+async function recognizePermits() {
+  const files = $('permitFiles').files;
+  if (!files.length) {
+    alert('请先选择采伐证照片或 PDF。');
+    return;
+  }
+
+  if (!currentId) {
+    alert('请先保存或选择一个供应商林地档案。');
+    return;
+  }
+
+  const status = $('permitStatus');
+  status.innerText = '正在加载文字识别程序，请保持网络连接……';
+
+  try {
+    await loadOCRScript(
+      'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'
+    );
+
+    const worker = await Tesseract.createWorker(
+      'chi_sim+eng',
+      1,
+      {
+        langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+        logger: m => {
+          if (m.status) {
+            status.innerText = '识别进度：' + m.status +
+              (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : '');
+          }
+        }
+      }
+    );
+
+    let newItems = [];
+
+    for (const file of files) {
+      status.innerText = '正在识别：' + file.name;
+
+      let images = [];
+
+      if (file.type === 'application/pdf' ||
+          file.name.toLowerCase().endsWith('.pdf')) {
+
+        await loadOCRScript(
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'
+        );
+
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const buffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({
+          data: new Uint8Array(buffer)
+        }).promise;
+
+        for (let pageNo = 1; pageNo <= pdf.numPages; pageNo++) {
+          status.innerText = '正在读取 PDF：' + file.name +
+            '，第 ' + pageNo + '/' + pdf.numPages + ' 页';
+
+          const page = await pdf.getPage(pageNo);
+          const viewport = page.getViewport({ scale: 2 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+
+          await page.render({
+            canvasContext: canvas.getContext('2d'),
+            viewport
+          }).promise;
+
+          images.push(canvas);
+        }
+      } else if (file.type.startsWith('image/')) {
+        images.push(file);
+      } else {
+        status.innerText = '不支持的文件：' + file.name;
+        continue;
+      }
+
+      let fullText = '';
+
+      for (const img of images) {
+        const result = await worker.recognize(img);
+        fullText += result.data.text + '\n';
+      }
+
+      newItems.push(extractPermitInfo(fullText, file.name));
+    }
+
+    await worker.terminate();
+
+    permitRecords = newItems;
+    renderPermits();
+
+    const record = records.find(r => r.id === currentId);
+    if (record) {
+      record.permits = permitRecords;
+      record.updated = new Date().toISOString();
+      writeDB();
+    }
+
+    status.innerText = '识别完成。请逐张核对识别结果，不能直接作为证书真实性证明。';
+
+  } catch (error) {
+    status.innerText = '识别失败：' + error.message +
+      '。请检查网络或文件格式后重试。';
+  }
+}
+
+function renderPermits() {
+  const list = $('permitList');
+  list.innerHTML = '';
+
+  let total = 0;
+  let count = 0;
+
+  permitRecords.forEach((p, index) => {
+    const areaText = p.areas.map(a =>
+      a.original + '（约 ' + a.hectares.toFixed(4) + ' 公顷）'
+    ).join('；');
+
+    total += p.areas.reduce((sum, a) => sum + a.hectares, 0);
+    count += p.areas.length;
+
+    const div = document.createElement('div');
+    div.className = 'record';
+
+    const title = document.createElement('strong');
+    title.textContent = (index + 1) + '. ' + p.filename;
+    div.appendChild(title);
+
+    const details = document.createElement('p');
+    details.className = 'small';
+    details.textContent =
+      '证书编号：' + (p.number || '未识别') +
+      '\n发证单位：' + (p.issuer || '未识别') +
+      '\n识别面积：' + (areaText || '未识别') +
+      '\n日期：' + (p.dates.join('、') || '未识别');
+    details.style.whiteSpace = 'pre-wrap';
+    div.appendChild(details);
+
+    const edit = document.createElement('textarea');
+    edit.rows = 5;
+    edit.value = p.text || '';
+    edit.placeholder = '这里是 OCR 识别出的原始文字，可人工修正或补充。';
+    edit.addEventListener('change', () => {
+      p.text = edit.value;
+      savePermitData();
+    });
+    div.appendChild(edit);
+
+    const checked = document.createElement('input');
+    checked.type = 'checkbox';
+    checked.checked = !!p.checked;
+    checked.style.width = 'auto';
+    checked.addEventListener('change', () => {
+      p.checked = checked.checked;
+      savePermitData();
+    });
+
+    const label = document.createElement('label');
+    label.appendChild(checked);
+    label.appendChild(document.createTextNode(' 已人工核对'));
+    div.appendChild(label);
+
+    const del = document.createElement('button');
+    del.className = 'warning';
+    del.textContent = '删除这张识别记录';
+    del.onclick = () => {
+      permitRecords.splice(index, 1);
+      savePermitData();
+      renderPermits();
+    };
+    div.appendChild(del);
+
+    list.appendChild(div);
+  });
+
+  $('permitCount').innerText = permitRecords.length;
+  $('permitArea').innerText = total.toFixed(4);
+}
+
+function savePermitData() {
+  const record = records.find(r => r.id === currentId);
+  if (!record) return;
+  record.permits = permitRecords;
+  record.updated = new Date().toISOString();
+  writeDB();
 }
 
 readDB();
