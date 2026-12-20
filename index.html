@@ -147,10 +147,15 @@ a{color:#20594b}
 
 <div class="panel">
 <h3>七、资料完整性检查标准</h3>
+<p class="small">
+系统会检查供应商名称、林地名称、国家地区、木材品种、来源、坐标、边界、证明文件情况和采伐许可证。<br>
+检查通过只代表填写项目较完整，不代表 EUDR 尽职调查通过，也不代表木材来源合法。
+</p>
+</div>
 
 <div class="panel">
-<h3>七、采伐许可证管理</h3>
-<p class="small">上传采伐证照片或 PDF，系统尝试识别证书信息。识别结果需要人工核对。</p>
+<h3>八、采伐许可证管理</h3>
+<p class="small">上传采伐证照片或 PDF，系统尝试识别证书信息。识别结果需要人工核对；如识别有误，可修改下方原始文字后点击「更新面积」重新提取编号、面积、发证单位和日期。</p>
 
 <label>选择采伐证照片或 PDF（可多选）</label>
 <input type="file" id="permitFiles" accept="image/jpeg,image/png,image/webp,application/pdf,.pdf" multiple>
@@ -170,16 +175,12 @@ a{color:#20594b}
  </div>
 </div>
 
+<div id="permitAreaCheck" class="small"></div>
 <div id="permitList"></div>
-</div>
-<p class="small">
-系统会检查供应商名称、林地名称、国家地区、木材品种、来源、坐标、边界和证明文件情况。<br>
-检查通过只代表填写项目较完整，不代表 EUDR 尽职调查通过，也不代表木材来源合法。
-</p>
 </div>
 
 <div class="panel">
-<h3>八、重要使用提醒</h3>
+<h3>九、重要使用提醒</h3>
 <p class="small">
 1. 林地坐标和边界必须由供应商提供真实资料，并核实其准确性。<br>
 2. 附近地址查询不能证明该位置就是合法采伐地块。<br>
@@ -301,6 +302,10 @@ function newRecord(){
  if(marker){map.removeLayer(marker);marker=null;}
  $('recordSelect').value='';
  $('checkResult').innerText='';
+ permitRecords=[];
+ renderPermits();
+ $('permitStatus').innerText='尚未上传采伐证。';
+ $('permitFiles').value='';
  updateArea();
 }
 function openRecord(id){
@@ -308,6 +313,12 @@ function openRecord(id){
  if(!r)return;
  currentId=id;
  fillForm(r);
+ permitRecords=Array.isArray(r.permits)?r.permits:[];
+ renderPermits();
+ $('permitStatus').innerText=permitRecords.length
+  ?'已读取该档案的 '+permitRecords.length+' 条采伐证识别记录，请人工核对。'
+  :'尚未上传采伐证。';
+ $('permitFiles').value='';
  drawnItems.clearLayers();
  if(marker){map.removeLayer(marker);marker=null;}
  if(r.geojson){
@@ -392,6 +403,8 @@ function checkRecord(){
  const lat=parseFloat($('lat').value),lon=parseFloat($('lon').value);
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)issues.push('缺少有效经纬度');
  if(drawnItems.getLayers().length===0)issues.push('尚未绘制林地边界');
+ if(!permitRecords.length)issues.push('尚未上传采伐许可证');
+ if(permitRecords.some(p=>!p.checked))issues.push('有采伐证识别记录尚未人工核对');
  if(issues.length){
   $('checkResult').innerText='资料待补充：\n- '+issues.join('\n- ');
  }else{
@@ -509,9 +522,10 @@ function updateArea(){
  drawnItems.eachLayer(layer=>{
   if(layer instanceof L.Polygon)total+=polygonArea(layer);
  });
- $('areaResult').innerText=total>0?
+  $('areaResult').innerText=total>0?
   '当前绘制地块估算总面积：'+(total/10000).toFixed(4)+' 公顷（约 '+Math.round(total)+' 平方米）':
   '当前地块面积：尚未绘制';
+ if(typeof updatePermitAreaCheck==='function')updatePermitAreaCheck();
 }
 function polygonArea(layer){
  const rings=layer.getLatLngs();
@@ -613,9 +627,13 @@ function restoreAll(){
  reader.readAsText(file);
 }
 function exportCSV(){
- const headers=['供应商名称','林地名称','国家','省份','城市','木材品种','木材来源','批次','联系人','证明文件情况','纬度','经度','备注'];
+ const headers=['供应商名称','林地名称','国家','省份','城市','木材品种','木材来源','批次','联系人','证明文件情况','纬度','经度','备注','采伐证数量','采伐证面积（公顷）','采伐证编号'];
  const keys=['supplier','forest','country','province','city','woodType','woodSource','batch','contact','documents','lat','lon','notes'];
- const rows=[headers,...records.map(r=>keys.map(k=>r[k]??''))];
+ const rows=[headers,...records.map(r=>{
+  const ps=Array.isArray(r.permits)?r.permits:[];
+  const area=ps.reduce((s,p)=>s+(Array.isArray(p.areas)?p.areas:[]).reduce((a,x)=>a+(Number(x.hectares)||0),0),0);
+  return [...keys.map(k=>r[k]??''),ps.length,area>0?area.toFixed(4):'',ps.map(p=>p.number||'未识别').join('；')];
+ })];
  const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
  downloadFile(csv,'EUDR_forest_records.csv','text/csv;charset=utf-8');
 }
@@ -648,19 +666,20 @@ function loadOCRScript(src) {
 
 function extractPermitInfo(text, filename) {
   const areaMatches = [...text.matchAll(
-    /(\d[\d,]*(?:\.\d+)?)\s*(公顷|亩|ha|hm²|m²|平方米|平米)/gi
+    /(\d[\d,]*(?:\.\d+)?)\s*(公顷|亩|平方米|平米|hm²|hm2|ha|m²|m2|㎡)/gi
   )];
 
   const areas = areaMatches.map(m => {
     let value = Number(m[1].replace(/,/g, ''));
     const unit = m[2].toLowerCase();
     if (unit === '亩') value /= 15;
-    if (unit === '平方米' || unit === 'm²') value /= 10000;
-    return { original: m[0], hectares: value };
-  });
+    if (['平方米', '平米', 'm²', 'm2', '㎡'].includes(unit)) value /= 10000;
+    if (!Number.isFinite(value) || value <= 0) return null;
+    return { original: m[0].trim(), hectares: value };
+  }).filter(Boolean);
 
   const numberMatch = text.match(
-    /(?:许可证编号|采伐许可证号|证书编号|编号)\s*[:：]?\s*([A-Z0-9\-\/（）()]+)/i
+    /(?:许可证编号|采伐许可证号|证书编号|编号)\s*[:：]?\s*([A-Za-z0-9\u4e00-\u9fff\-—–_\/／（）()〔〕\[\]【】]{2,40})/
   );
 
   const issuerMatch = text.match(
@@ -683,6 +702,15 @@ function extractPermitInfo(text, filename) {
   };
 }
 
+
+function reparsePermit(info) {
+  const parsed = extractPermitInfo(info.text || '', info.filename || '');
+  info.number = parsed.number;
+  info.issuer = parsed.issuer;
+  info.areas = parsed.areas;
+  info.dates = parsed.dates;
+  return info;
+}
 
 async function recognizePermits() {
   const files = $('permitFiles').files;
@@ -776,7 +804,7 @@ async function recognizePermits() {
 
     await worker.terminate();
 
-    permitRecords = newItems;
+    permitRecords = permitRecords.concat(newItems);
     renderPermits();
 
     const record = records.find(r => r.id === currentId);
@@ -802,12 +830,15 @@ function renderPermits() {
   let count = 0;
 
   permitRecords.forEach((p, index) => {
-    const areaText = p.areas.map(a =>
-      a.original + '（约 ' + a.hectares.toFixed(4) + ' 公顷）'
+    const areas = Array.isArray(p.areas) ? p.areas : [];
+    const dates = Array.isArray(p.dates) ? p.dates : [];
+
+    const areaText = areas.map(a =>
+      a.original + '（约 ' + Number(a.hectares).toFixed(4) + ' 公顷）'
     ).join('；');
 
-    total += p.areas.reduce((sum, a) => sum + a.hectares, 0);
-    count += p.areas.length;
+    total += areas.reduce((sum, a) => sum + (Number(a.hectares) || 0), 0);
+    count += areas.length;
 
     const div = document.createElement('div');
     div.className = 'record';
@@ -822,7 +853,7 @@ function renderPermits() {
       '证书编号：' + (p.number || '未识别') +
       '\n发证单位：' + (p.issuer || '未识别') +
       '\n识别面积：' + (areaText || '未识别') +
-      '\n日期：' + (p.dates.join('、') || '未识别');
+      '\n日期：' + (dates.join('、') || '未识别');
     details.style.whiteSpace = 'pre-wrap';
     div.appendChild(details);
 
@@ -850,6 +881,18 @@ function renderPermits() {
     label.appendChild(document.createTextNode(' 已人工核对'));
     div.appendChild(label);
 
+    const reparse = document.createElement('button');
+    reparse.className = 'light';
+    reparse.textContent = '更新面积';
+    reparse.onclick = () => {
+      reparsePermit(p);
+      savePermitData();
+      renderPermits();
+      $('permitStatus').innerText =
+        '已按修改后的文字重新提取编号、面积、发证单位和日期，请人工核对。';
+    };
+    div.appendChild(reparse);
+
     const del = document.createElement('button');
     del.className = 'warning';
     del.textContent = '删除这张识别记录';
@@ -865,6 +908,45 @@ function renderPermits() {
 
   $('permitCount').innerText = permitRecords.length;
   $('permitArea').innerText = total.toFixed(4);
+  updatePermitAreaCheck();
+}
+
+function drawnAreaHectares() {
+  let total = 0;
+  drawnItems.eachLayer(layer => {
+    if (layer instanceof L.Polygon) total += polygonArea(layer);
+  });
+  return total / 10000;
+}
+
+function updatePermitAreaCheck() {
+  const box = $('permitAreaCheck');
+  if (!box) return;
+  const permitTotal = permitRecords.reduce((sum, p) =>
+    sum + (Array.isArray(p.areas) ? p.areas : []).reduce(
+      (a, x) => a + (Number(x.hectares) || 0), 0), 0);
+  const drawn = drawnAreaHectares();
+  box.style.whiteSpace = 'pre-wrap';
+  box.style.color = '';
+  if (permitTotal <= 0) {
+    box.innerText = permitRecords.length
+      ? '采伐证面积未识别，请核对原始文字或手动修正后点击「更新面积」。'
+      : '';
+    return;
+  }
+  let msg = '采伐证识别面积合计 ' + permitTotal.toFixed(4) + ' 公顷；';
+  if (drawn > 0) {
+    const diff = Math.abs(permitTotal - drawn);
+    const over = diff / permitTotal > 0.05;
+    msg += '当前绘制地块面积 ' + drawn.toFixed(4) + ' 公顷，差异 ' +
+      diff.toFixed(4) + ' 公顷' +
+      (over ? '（差异超过 5%，请重点核对）。' : '（差异在 5% 以内）。');
+    if (over) box.style.color = '#a65a35';
+  } else {
+    msg += '当前档案尚未绘制地块边界。';
+  }
+  msg += '\n以上仅为核对提示，不代表证书真实性或面积准确性已经核实。';
+  box.innerText = msg;
 }
 
 function savePermitData() {
