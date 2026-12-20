@@ -4,54 +4,140 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EUDR 林地定位工具</title>
+<title>EUDR工厂林地资料工具</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css">
 <style>
-body{font-family:Arial,sans-serif;margin:15px;background:#f5f7f6}
+body{font-family:Arial,sans-serif;margin:15px;background:#f4f7f5;color:#263b32}
 h2{color:#20594b}
-input,button{width:100%;padding:12px;margin:5px 0;box-sizing:border-box;font-size:16px}
-button{background:#20594b;color:white;border:0;border-radius:6px}
-#map{height:380px;margin-top:12px;border-radius:8px}
-.result{background:white;padding:12px;margin-top:10px}
+h3{margin-bottom:8px}
+.panel{background:white;padding:14px;margin:12px 0;border-radius:9px}
+input,textarea,button{width:100%;box-sizing:border-box;padding:11px;margin:5px 0;font-size:15px}
+button{background:#20594b;color:white;border:0;border-radius:6px;cursor:pointer}
+button.secondary{background:#607d70}
+button.warning{background:#a65a35}
+#map{height:420px;border-radius:8px;margin-top:10px}
+.small{font-size:13px;color:#63756c;line-height:1.6}
+#result{white-space:pre-wrap;line-height:1.6}
 </style>
 </head>
 <body>
-<h2>EUDR 林地定位工具</h2>
-<input id="lat" placeholder="输入纬度，例如 30.123456">
-<input id="lon" placeholder="输入经度，例如 120.123456">
+
+<h2>EUDR 工厂林地资料工具</h2>
+<p class="small">用于林地坐标整理、边界绘制和资料留存。地图位置不等于官方林地证明。</p>
+
+<div class="panel">
+<h3>一、供应商及林地资料</h3>
+<input id="supplier" placeholder="供应商名称">
+<input id="forest" placeholder="林场 / 林地名称">
+<input id="country" placeholder="国家，例如：中国">
+<input id="province" placeholder="省份 / 州">
+<input id="city" placeholder="城市 / 县">
+<textarea id="notes" rows="3" placeholder="备注：木材品种、采伐批次、证明文件等"></textarea>
+<button onclick="saveInfo()">保存资料到本设备</button>
+<button class="secondary" onclick="loadInfo()">读取已保存资料</button>
+<p class="small">资料保存在当前浏览器，不会自动上传到服务器。更换电脑或浏览器不会自动同步。</p>
+</div>
+
+<div class="panel">
+<h3>二、输入坐标并定位</h3>
+<input id="lat" placeholder="纬度，例如 30.123456">
+<input id="lon" placeholder="经度，例如 120.123456">
 <button onclick="locate()">地图定位</button>
-<button onclick="gps()">获取手机当前位置</button>
-<button onclick="convert()">GCJ-02 转 WGS84</button>
-<div class="result" id="result">请输入经纬度后操作。</div>
+<button class="secondary" onclick="gps()">获取手机当前位置</button>
+<button class="secondary" onclick="convert()">GCJ-02 转 WGS84（近似转换）</button>
+<div id="result">请输入经纬度，或在地图上点击位置。</div>
+</div>
+
+<div class="panel">
+<h3>三、林地边界绘制</h3>
+<p class="small">使用地图左上角的多边形工具，沿真实林地边界逐点绘制。绘制完成后可以编辑或删除。</p>
 <div id="map"></div>
+</div>
+
+<div class="panel">
+<h3>四、GeoJSON 文件</h3>
+<button onclick="exportGeoJSON()">导出 GeoJSON</button>
+<input type="file" id="geoFile" accept=".json,.geojson,application/geo+json,application/json">
+<button class="secondary" onclick="importGeoJSON()">导入 GeoJSON</button>
+<p class="small">GeoJSON 坐标通常使用 WGS84 经纬度，导入前请确认数据坐标系。</p>
+</div>
+
+<div class="panel">
+<h3>五、使用提醒</h3>
+<p class="small">
+1. 请向供应商取得真实林地坐标及边界资料。<br>
+2. 地图上的点击位置不能代替真实采伐地块。<br>
+3. GCJ-02 转 WGS84 仅为近似转换，必须核实原始坐标系。<br>
+4. 本工具不连接官方林业数据库，也不能证明木材来源合法。<br>
+5. 地图需要联网才能显示。
+</p>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
 <script>
 const map=L.map('map').setView([30,120],6);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
-let marker;
-function show(lat,lon){
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+ attribution:'© OpenStreetMap'
+}).addTo(map);
+
+const drawnItems=new L.FeatureGroup();
+map.addLayer(drawnItems);
+
+map.addControl(new L.Control.Draw({
+ edit:{featureGroup:drawnItems},
+ draw:{
+  polygon:true,
+  rectangle:true,
+  polyline:false,
+  circle:false,
+  circlemarker:false,
+  marker:false
+ }
+}));
+
+let marker=null;
+
+map.on(L.Draw.Event.CREATED,function(e){
+ drawnItems.addLayer(e.layer);
+});
+
+function showPoint(lat,lon,message){
  if(marker)map.removeLayer(marker);
  marker=L.marker([lat,lon]).addTo(map);
  map.setView([lat,lon],15);
  document.getElementById('lat').value=lat.toFixed(7);
  document.getElementById('lon').value=lon.toFixed(7);
+ document.getElementById('result').innerText=
+  message||('纬度：'+lat.toFixed(7)+'\n经度：'+lon.toFixed(7));
 }
+
+map.on('click',function(e){
+ showPoint(e.latlng.lat,e.latlng.lng,'已选择地图位置。请核对该位置是否对应真实林地。');
+});
+
 function locate(){
- let lat=Number(document.getElementById('lat').value);
- let lon=Number(document.getElementById('lon').value);
- if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){alert('请输入有效经纬度');return;}
- show(lat,lon);
- document.getElementById('result').innerText='当前地图位置：纬度 '+lat+'，经度 '+lon;
+ const lat=Number(document.getElementById('lat').value);
+ const lon=Number(document.getElementById('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
+  alert('请输入有效的纬度和经度');return;
+ }
+ showPoint(lat,lon,'地图已定位。\n纬度：'+lat+'\n经度：'+lon);
 }
+
 function gps(){
  if(!navigator.geolocation){alert('浏览器不支持定位');return;}
  navigator.geolocation.getCurrentPosition(p=>{
- show(p.coords.latitude,p.coords.longitude);
- document.getElementById('result').innerText='手机定位成功。精度约 '+Math.round(p.coords.accuracy)+' 米';
- },()=>alert('定位失败，请检查浏览器定位权限'));
+  showPoint(p.coords.latitude,p.coords.longitude,
+   '手机定位成功，精度约 '+Math.round(p.coords.accuracy)+' 米。\n请注意：设备定位点不一定是林地位置。');
+ },()=>alert('定位失败，请检查浏览器定位权限'),{enableHighAccuracy:true});
 }
+
 const PI=Math.PI,A=6378245.0,EE=0.00669342162296594323;
-function outChina(lat,lon){return lon<72.004||lon>137.8347||lat<0.8293||lat>55.8271;}
+function outChina(lat,lon){
+ return lon<72.004||lon>137.8347||lat<0.8293||lat>55.8271;
+}
 function transformLat(x,y){
  let r=-100+2*x+3*y+.2*y*y+.1*x*y+.2*Math.sqrt(Math.abs(x));
  r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;
@@ -78,18 +164,100 @@ function wgsToGcj(lat,lon){
  return [lat+dLat,lon+dLon];
 }
 function convert(){
- let lat=Number(document.getElementById('lat').value);
- let lon=Number(document.getElementById('lon').value);
- if(!Number.isFinite(lat)||!Number.isFinite(lon)){alert('请先输入坐标');return;}
- if(Math.abs(lat)>90||Math.abs(lon)>180){alert('坐标超出有效范围');return;}
+ const lat=Number(document.getElementById('lat').value);
+ const lon=Number(document.getElementById('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
+  alert('请先输入有效坐标');return;
+ }
  let a=lat,b=lon;
  if(!outChina(lat,lon)){
   for(let i=0;i<8;i++){
-   let p=wgsToGcj(a,b);
-   a-=p[0]-lat;b-=p[1]-lon;
+   const p=wgsToGcj(a,b);
+   a-=p[0]-lat;
+   b-=p[1]-lon;
   }
  }
- document.getElementById('result').innerText='转换结果（近似 WGS84）\n纬度：'+a.toFixed(7)+'\n经度：'+b.toFixed(7);
+ showPoint(a,b,'近似 WGS84 转换结果：\n纬度：'+a.toFixed(7)+'\n经度：'+b.toFixed(7)+'\n请核实原始坐标系及转换结果。');
+}
+
+function saveInfo(){
+ const data={
+  supplier:supplier.value,
+  forest:forest.value,
+  country:country.value,
+  province:province.value,
+  city:city.value,
+  notes:notes.value
+ };
+ localStorage.setItem('eudr_forest_info',JSON.stringify(data));
+ alert('资料已保存到当前浏览器。');
+}
+function loadInfo(){
+ const data=JSON.parse(localStorage.getItem('eudr_forest_info')||'null');
+ if(!data){alert('没有找到已保存的资料');return;}
+ supplier.value=data.supplier||'';
+ forest.value=data.forest||'';
+ country.value=data.country||'';
+ province.value=data.province||'';
+ city.value=data.city||'';
+ notes.value=data.notes||'';
+ alert('资料已读取。');
+}
+
+function exportGeoJSON(){
+ const features=drawnItems.toGeoJSON().features;
+ if(marker){
+  const p=marker.getLatLng();
+  features.push({
+   type:'Feature',
+   properties:{type:'coordinate_point'},
+   geometry:{type:'Point',coordinates:[p.lng,p.lat]}
+  });
+ }
+ const data={
+  type:'FeatureCollection',
+  properties:{
+   supplier:supplier.value,
+   forest:forest.value,
+   country:country.value,
+   province:province.value,
+   city:city.value,
+   notes:notes.value,
+   coordinate_system:'WGS84 - verify source'
+  },
+  features:features
+ };
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/geo+json'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;
+ a.download='EUDR_forest_data.geojson';
+ a.click();
+ URL.revokeObjectURL(url);
+}
+
+function importGeoJSON(){
+ const file=document.getElementById('geoFile').files[0];
+ if(!file){alert('请先选择 GeoJSON 文件');return;}
+ const reader=new FileReader();
+ reader.onload=function(){
+  try{
+   const data=JSON.parse(reader.result);
+   drawnItems.clearLayers();
+   const layer=L.geoJSON(data);
+   layer.eachLayer(function(item){
+    if(item instanceof L.Marker){
+     const p=item.getLatLng();
+     showPoint(p.lat,p.lng,'已导入坐标点，请核对。');
+    }else{
+     drawnItems.addLayer(item);
+    }
+   });
+   if(layer.getBounds().isValid())map.fitBounds(layer.getBounds());
+   alert('GeoJSON 导入完成，请核对坐标系和地块边界。');
+  }catch(e){alert('文件读取失败，请确认是有效的 GeoJSON 文件。');}
+ };
+ reader.readAsText(file);
 }
 </script>
 </body>
