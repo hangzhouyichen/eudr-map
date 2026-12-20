@@ -1,0 +1,96 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EUDR 林地定位工具</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{font-family:Arial,sans-serif;margin:15px;background:#f5f7f6}
+h2{color:#20594b}
+input,button{width:100%;padding:12px;margin:5px 0;box-sizing:border-box;font-size:16px}
+button{background:#20594b;color:white;border:0;border-radius:6px}
+#map{height:380px;margin-top:12px;border-radius:8px}
+.result{background:white;padding:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<h2>EUDR 林地定位工具</h2>
+<input id="lat" placeholder="输入纬度，例如 30.123456">
+<input id="lon" placeholder="输入经度，例如 120.123456">
+<button onclick="locate()">地图定位</button>
+<button onclick="gps()">获取手机当前位置</button>
+<button onclick="convert()">GCJ-02 转 WGS84</button>
+<div class="result" id="result">请输入经纬度后操作。</div>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map=L.map('map').setView([30,120],6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+let marker;
+function show(lat,lon){
+ if(marker)map.removeLayer(marker);
+ marker=L.marker([lat,lon]).addTo(map);
+ map.setView([lat,lon],15);
+ document.getElementById('lat').value=lat.toFixed(7);
+ document.getElementById('lon').value=lon.toFixed(7);
+}
+function locate(){
+ let lat=Number(document.getElementById('lat').value);
+ let lon=Number(document.getElementById('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){alert('请输入有效经纬度');return;}
+ show(lat,lon);
+ document.getElementById('result').innerText='当前地图位置：纬度 '+lat+'，经度 '+lon;
+}
+function gps(){
+ if(!navigator.geolocation){alert('浏览器不支持定位');return;}
+ navigator.geolocation.getCurrentPosition(p=>{
+ show(p.coords.latitude,p.coords.longitude);
+ document.getElementById('result').innerText='手机定位成功。精度约 '+Math.round(p.coords.accuracy)+' 米';
+ },()=>alert('定位失败，请检查浏览器定位权限'));
+}
+const PI=Math.PI,A=6378245.0,EE=0.00669342162296594323;
+function outChina(lat,lon){return lon<72.004||lon>137.8347||lat<0.8293||lat>55.8271;}
+function transformLat(x,y){
+ let r=-100+2*x+3*y+.2*y*y+.1*x*y+.2*Math.sqrt(Math.abs(x));
+ r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;
+ r+=(20*Math.sin(y*PI)+40*Math.sin(y/3*PI))*2/3;
+ r+=(160*Math.sin(y/12*PI)+320*Math.sin(y*PI/30))*2/3;
+ return r;
+}
+function transformLon(x,y){
+ let r=300+x+2*y+.1*x*x+.1*x*y+.1*Math.sqrt(Math.abs(x));
+ r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;
+ r+=(20*Math.sin(x*PI)+40*Math.sin(x/3*PI))*2/3;
+ r+=(150*Math.sin(x/12*PI)+300*Math.sin(x/30*PI))*2/3;
+ return r;
+}
+function wgsToGcj(lat,lon){
+ if(outChina(lat,lon))return [lat,lon];
+ let dLat=transformLat(lon-105,lat-35);
+ let dLon=transformLon(lon-105,lat-35);
+ let rad=lat/180*PI,magic=Math.sin(rad);
+ magic=1-EE*magic*magic;
+ let sqrt=Math.sqrt(magic);
+ dLat=dLat*180/((A*(1-EE))/(magic*sqrt)*PI);
+ dLon=dLon*180/(A/sqrt*Math.cos(rad)*PI);
+ return [lat+dLat,lon+dLon];
+}
+function convert(){
+ let lat=Number(document.getElementById('lat').value);
+ let lon=Number(document.getElementById('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)){alert('请先输入坐标');return;}
+ if(Math.abs(lat)>90||Math.abs(lon)>180){alert('坐标超出有效范围');return;}
+ let a=lat,b=lon;
+ if(!outChina(lat,lon)){
+  for(let i=0;i<8;i++){
+   let p=wgsToGcj(a,b);
+   a-=p[0]-lat;b-=p[1]-lon;
+  }
+ }
+ document.getElementById('result').innerText='转换结果（近似 WGS84）\n纬度：'+a.toFixed(7)+'\n经度：'+b.toFixed(7);
+}
+</script>
+</body>
+</html>
