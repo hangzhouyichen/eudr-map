@@ -646,9 +646,43 @@ function loadOCRScript(src) {
   });
 }
 
-更 新 面 积 : 
+function extractPermitInfo(text, filename) {
+  const areaMatches = [...text.matchAll(
+    /(\d[\d,]*(?:\.\d+)?)\s*(公顷|亩|ha|hm²|m²|平方米|平米)/gi
+  )];
+
+  const areas = areaMatches.map(m => {
+    let value = Number(m[1].replace(/,/g, ''));
+    const unit = m[2].toLowerCase();
+    if (unit === '亩') value /= 15;
+    if (unit === '平方米' || unit === 'm²') value /= 10000;
+    return { original: m[0], hectares: value };
+  });
+
+  const numberMatch = text.match(
+    /(?:许可证编号|采伐许可证号|证书编号|编号)\s*[:：]?\s*([A-Z0-9\-\/（）()]+)/i
+  );
+
+  const issuerMatch = text.match(
+    /(?:发证机关|发证单位|审批机关)\s*[:：]?\s*([^\n\r]{2,40})/
+  );
+
+  const dateMatches = text.match(
+    /\d{4}[年\-/.]\d{1,2}[月\-/.]\d{1,2}日?/g
+  ) || [];
+
+  return {
+    id: 'P' + Date.now() + Math.random().toString(16).slice(2, 6),
+    filename,
+    number: numberMatch ? numberMatch[1].trim() : '',
+    issuer: issuerMatch ? issuerMatch[1].trim() : '',
+    areas,
+    dates: dateMatches,
+    text,
+    checked: false
   };
 }
+
 
 async function recognizePermits() {
   const files = $('permitFiles').files;
