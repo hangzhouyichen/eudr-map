@@ -4,136 +4,404 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EUDR工厂林地资料工具</title>
+<title>EUDR工厂林地资料管理工具</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css">
 <style>
-body{font-family:Arial,sans-serif;margin:15px;background:#f4f7f5;color:#263b32}
-h2{color:#20594b}
-h3{margin-bottom:8px}
-.panel{background:white;padding:14px;margin:12px 0;border-radius:9px}
-input,textarea,button{width:100%;box-sizing:border-box;padding:11px;margin:5px 0;font-size:15px}
-button{background:#20594b;color:white;border:0;border-radius:6px;cursor:pointer}
+*{box-sizing:border-box}
+body{font-family:Arial,"Microsoft YaHei",sans-serif;margin:12px;background:#f2f6f3;color:#263b32}
+h2{color:#20594b;margin:8px 0}
+h3{margin:4px 0 10px;color:#20594b}
+.panel{background:white;padding:14px;margin:12px 0;border-radius:10px;box-shadow:0 2px 7px #0000000b}
+input,textarea,select,button{width:100%;padding:11px;margin:5px 0;font-size:15px;border:1px solid #ccd8d1;border-radius:6px}
+button{background:#20594b;color:white;border:0;cursor:pointer}
 button.secondary{background:#607d70}
 button.warning{background:#a65a35}
-#map{height:420px;border-radius:8px;margin-top:10px}
-.small{font-size:13px;color:#63756c;line-height:1.6}
-#result{white-space:pre-wrap;line-height:1.6}
+button.light{background:#e8f0eb;color:#20594b}
+button:disabled{opacity:.5}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.small{font-size:13px;color:#63756c;line-height:1.7}
+#map{height:430px;border-radius:8px;margin-top:10px}
+#result{white-space:pre-wrap;line-height:1.7;background:#f5f8f6;padding:10px;border-radius:6px;font-size:14px}
+.status{padding:9px;border-radius:6px;background:#edf5ef;margin:8px 0;font-size:14px;line-height:1.6}
+.record{padding:10px;border:1px solid #dce5df;border-radius:7px;margin:7px 0}
+.record strong{color:#20594b}
+.stat{background:#edf5ef;padding:10px;border-radius:7px;text-align:center}
+.stat b{display:block;font-size:22px;color:#20594b}
+.hidden{display:none}
+label{font-size:13px;color:#52675c}
+a{color:#20594b}
+@media(max-width:520px){.grid{grid-template-columns:1fr}#map{height:360px}}
 </style>
 </head>
 <body>
 
-<h2>EUDR 工厂林地资料工具</h2>
-<p class="small">用于林地坐标整理、边界绘制和资料留存。地图位置不等于官方林地证明。</p>
+<h2>EUDR 工厂林地资料管理工具</h2>
+<p class="small">适用于供应商资料收集、林地坐标整理、地块绘制、GeoJSON 管理及资料留存。</p>
 
 <div class="panel">
-<h3>一、供应商及林地资料</h3>
-<input id="supplier" placeholder="供应商名称">
-<input id="forest" placeholder="林场 / 林地名称">
-<input id="country" placeholder="国家，例如：中国">
-<input id="province" placeholder="省份 / 州">
-<input id="city" placeholder="城市 / 县">
-<textarea id="notes" rows="3" placeholder="备注：木材品种、采伐批次、证明文件等"></textarea>
-<button onclick="saveInfo()">保存资料到本设备</button>
-<button class="secondary" onclick="loadInfo()">读取已保存资料</button>
-<p class="small">资料保存在当前浏览器，不会自动上传到服务器。更换电脑或浏览器不会自动同步。</p>
+<h3>一、资料总览</h3>
+<div class="grid">
+ <div class="stat"><b id="recordCount">0</b><span class="small">林地档案</span></div>
+ <div class="stat"><b id="polygonCount">0</b><span class="small">已绘制地块</span></div>
+</div>
+<div class="status" id="storageStatus">资料保存在当前浏览器本地。</div>
 </div>
 
 <div class="panel">
-<h3>二、输入坐标并定位</h3>
-<input id="lat" placeholder="纬度，例如 30.123456">
-<input id="lon" placeholder="经度，例如 120.123456">
-<button onclick="locate()">地图定位</button>
-<button class="secondary" onclick="gps()">获取手机当前位置</button>
-<button class="secondary" onclick="convert()">GCJ-02 转 WGS84（近似转换）</button>
+<h3>二、供应商及林地档案</h3>
+<label>选择已有档案</label>
+<select id="recordSelect">
+<option value="">新建档案</option>
+</select>
+<div class="grid">
+ <div><label>供应商名称</label><input id="supplier" placeholder="例如：某某木材供应商"></div>
+ <div><label>林场 / 林地名称</label><input id="forest" placeholder="林场或地块名称"></div>
+ <div><label>国家</label><input id="country" placeholder="例如：中国"></div>
+ <div><label>省份 / 州</label><input id="province" placeholder="省份或州"></div>
+ <div><label>城市 / 县</label><input id="city" placeholder="城市或县"></div>
+ <div><label>木材品种</label><input id="woodType" placeholder="例如：松木、桦木"></div>
+ <div><label>木材来源</label>
+ <select id="woodSource">
+  <option value="">请选择</option>
+  <option>国内木材</option>
+  <option>进口木材</option>
+  <option>待确认</option>
+ </select></div>
+ <div><label>采伐 / 生产批次</label><input id="batch" placeholder="填写批次信息"></div>
+</div>
+<label>供应商联系人及联系方式</label>
+<input id="contact" placeholder="联系人、电话或邮箱">
+<label>供应商提供的证明文件情况</label>
+<select id="documents">
+ <option value="">请选择</option>
+ <option>已提供，待核实</option>
+ <option>未提供</option>
+ <option>部分提供</option>
+ <option>不适用 / 待确认</option>
+</select>
+<label>备注</label>
+<textarea id="notes" rows="3" placeholder="采伐信息、木材来源说明、证明文件编号等"></textarea>
+
+<div class="grid">
+ <button onclick="saveRecord()">保存 / 更新档案</button>
+ <button class="secondary" onclick="newRecord()">新建档案</button>
+</div>
+<div class="grid">
+ <button class="warning" onclick="deleteRecord()">删除当前档案</button>
+ <button class="light" onclick="checkRecord()">检查资料完整性</button>
+</div>
+<div id="checkResult" class="small"></div>
+<p class="small">每个档案单独保存供应商、林地、坐标及地块。保存后可从上方列表切换。</p>
+</div>
+
+<div class="panel">
+<h3>三、坐标输入、定位及地址查询</h3>
+<div class="grid">
+ <div><label>纬度 Latitude</label><input id="lat" placeholder="例如 30.123456"></div>
+ <div><label>经度 Longitude</label><input id="lon" placeholder="例如 120.123456"></div>
+</div>
+<div class="grid">
+ <button onclick="locate()">地图定位</button>
+ <button class="secondary" onclick="gps()">获取手机当前位置</button>
+</div>
+<div class="grid">
+ <button class="secondary" onclick="convert()">GCJ-02 转 WGS84</button>
+ <button class="secondary" onclick="reverseAddress()">查询附近地址</button>
+</div>
 <div id="result">请输入经纬度，或在地图上点击位置。</div>
+<p class="small">地址查询使用 OpenStreetMap Nominatim 公共服务。请手动查询，不要批量查询；公共服务可能限流或暂时不可用。查询结果仅供辅助核对。</p>
+<p class="small">地址数据来源：<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a></p>
 </div>
 
 <div class="panel">
-<h3>三、林地边界绘制</h3>
-<p class="small">使用地图左上角的多边形工具，沿真实林地边界逐点绘制。绘制完成后可以编辑或删除。</p>
+<h3>四、林地边界绘制及面积计算</h3>
+<p class="small">点击地图左上角多边形工具，沿真实林地边界逐点绘制。完成后可编辑或删除。面积为地图几何估算值，不等于测绘成果。</p>
 <div id="map"></div>
+<div class="status" id="areaResult">当前地块面积：尚未绘制</div>
+<div class="grid">
+ <button class="secondary" onclick="saveMapToRecord()">保存地图到当前档案</button>
+ <button class="light" onclick="clearMap()">清空当前地图</button>
+</div>
 </div>
 
 <div class="panel">
-<h3>四、GeoJSON 文件</h3>
-<button onclick="exportGeoJSON()">导出 GeoJSON</button>
+<h3>五、GeoJSON 文件管理</h3>
+<button onclick="exportGeoJSON()">导出当前档案 GeoJSON</button>
 <input type="file" id="geoFile" accept=".json,.geojson,application/geo+json,application/json">
-<button class="secondary" onclick="importGeoJSON()">导入 GeoJSON</button>
-<p class="small">GeoJSON 坐标通常使用 WGS84 经纬度，导入前请确认数据坐标系。</p>
+<button class="secondary" onclick="importGeoJSON()">导入 GeoJSON 到当前地图</button>
+<p class="small">GeoJSON 标准坐标通常为 WGS84 经纬度。导入前必须确认原始坐标系。</p>
 </div>
 
 <div class="panel">
-<h3>五、使用提醒</h3>
+<h3>六、全部档案备份及恢复</h3>
+<div class="grid">
+ <button onclick="backupAll()">下载全部档案备份</button>
+ <button class="secondary" onclick="exportCSV()">导出档案 CSV 表格</button>
+</div>
+<label>选择以前下载的备份文件</label>
+<input type="file" id="backupFile" accept=".json,application/json">
+<button class="secondary" onclick="restoreAll()">恢复全部档案</button>
+<p class="small">建议定期下载备份，并保存到公司指定文件夹或企业云盘。恢复备份会覆盖当前浏览器里的档案，请先做好备份。</p>
+</div>
+
+<div class="panel">
+<h3>七、资料完整性检查标准</h3>
 <p class="small">
-1. 请向供应商取得真实林地坐标及边界资料。<br>
-2. 地图上的点击位置不能代替真实采伐地块。<br>
-3. GCJ-02 转 WGS84 仅为近似转换，必须核实原始坐标系。<br>
-4. 本工具不连接官方林业数据库，也不能证明木材来源合法。<br>
-5. 地图需要联网才能显示。
+系统会检查供应商名称、林地名称、国家地区、木材品种、来源、坐标、边界和证明文件情况。<br>
+检查通过只代表填写项目较完整，不代表 EUDR 尽职调查通过，也不代表木材来源合法。
+</p>
+</div>
+
+<div class="panel">
+<h3>八、重要使用提醒</h3>
+<p class="small">
+1. 林地坐标和边界必须由供应商提供真实资料，并核实其准确性。<br>
+2. 附近地址查询不能证明该位置就是合法采伐地块。<br>
+3. GCJ-02 转 WGS84 是近似转换，必须确认原始坐标系。<br>
+4. 本工具不连接官方林业数据库，也不自动验证采伐合法性。<br>
+5. 本工具的数据默认保存在当前浏览器，不会自动上传或同步给其他员工。<br>
+6. 地图、地址查询和相关外部服务需要联网。<br>
+7. 请勿将未经核实的坐标或地址作为正式 EUDR 申报依据。
 </p>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
 <script>
+const $=id=>document.getElementById(id);
+const DBKEY='eudr_forest_records_v2';
+let records=[];
+let currentId=null;
+let marker=null;
+let lastReverseQuery=0;
+
 const map=L.map('map').setView([30,120],6);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
- attribution:'© OpenStreetMap'
+ attribution:'© OpenStreetMap contributors'
 }).addTo(map);
 
 const drawnItems=new L.FeatureGroup();
 map.addLayer(drawnItems);
-
 map.addControl(new L.Control.Draw({
  edit:{featureGroup:drawnItems},
- draw:{
-  polygon:true,
-  rectangle:true,
-  polyline:false,
-  circle:false,
-  circlemarker:false,
-  marker:false
- }
+ draw:{polygon:true,rectangle:true,polyline:false,circle:false,circlemarker:false,marker:false}
 }));
 
-let marker=null;
-
-map.on(L.Draw.Event.CREATED,function(e){
+map.on(L.Draw.Event.CREATED,e=>{
  drawnItems.addLayer(e.layer);
+ updateArea();
 });
+map.on(L.Draw.Event.EDITED,updateArea);
+map.on(L.Draw.Event.DELETED,updateArea);
+
+map.on('click',e=>{
+ showPoint(e.latlng.lat,e.latlng.lng,'已选择地图位置。请确认是否为真实林地。');
+});
+
+function blankRecord(){
+ return {
+  id:'R'+Date.now()+Math.random().toString(16).slice(2,6),
+  supplier:'',forest:'',country:'',province:'',city:'',
+  woodType:'',woodSource:'',batch:'',contact:'',
+  documents:'',notes:'',lat:null,lon:null,
+  address:'',geojson:{type:'FeatureCollection',features:[]},
+  updated:new Date().toISOString()
+ };
+}
+
+function readDB(){
+ try{
+  const x=JSON.parse(localStorage.getItem(DBKEY)||'[]');
+  records=Array.isArray(x)?x:[];
+ }catch(e){records=[];}
+ refreshList();
+ updateStats();
+}
+function writeDB(){
+ localStorage.setItem(DBKEY,JSON.stringify(records));
+ $('storageStatus').innerText='本地保存正常。档案数量：'+records.length+'。最近保存：'+new Date().toLocaleString();
+ updateStats();
+ refreshList();
+}
+function updateStats(){
+ $('recordCount').innerText=records.length;
+ $('polygonCount').innerText=records.reduce((n,r)=>{
+  return n+(r.geojson?.features||[]).filter(f=>f.geometry?.type==='Polygon'||f.geometry?.type==='MultiPolygon').length;
+ },0);
+}
+function refreshList(){
+ const s=$('recordSelect');
+ s.innerHTML='<option value="">新建档案</option>';
+ records.forEach(r=>{
+  const o=document.createElement('option');
+  o.value=r.id;
+  o.textContent=(r.supplier||'未命名供应商')+' / '+(r.forest||'未命名林地');
+  s.appendChild(o);
+ });
+ s.value=currentId||'';
+}
+$('recordSelect').addEventListener('change',()=>{
+ const id=$('recordSelect').value;
+ if(!id){newRecord();return;}
+ openRecord(id);
+});
+
+function getForm(){
+ return {
+  supplier:$('supplier').value.trim(),
+  forest:$('forest').value.trim(),
+  country:$('country').value.trim(),
+  province:$('province').value.trim(),
+  city:$('city').value.trim(),
+  woodType:$('woodType').value.trim(),
+  woodSource:$('woodSource').value,
+  batch:$('batch').value.trim(),
+  contact:$('contact').value.trim(),
+  documents:$('documents').value,
+  notes:$('notes').value.trim()
+ };
+}
+function fillForm(r){
+ Object.keys(getForm()).forEach(k=>{if($(k))$(k).value=r[k]||'';});
+ $('lat').value=r.lat??'';
+ $('lon').value=r.lon??'';
+ $('result').innerText=r.address||'已读取档案坐标。';
+}
+function newRecord(){
+ currentId=null;
+ const r=blankRecord();
+ fillForm(r);
+ drawnItems.clearLayers();
+ if(marker){map.removeLayer(marker);marker=null;}
+ $('recordSelect').value='';
+ $('checkResult').innerText='';
+ updateArea();
+}
+function openRecord(id){
+ const r=records.find(x=>x.id===id);
+ if(!r)return;
+ currentId=id;
+ fillForm(r);
+ drawnItems.clearLayers();
+ if(marker){map.removeLayer(marker);marker=null;}
+ if(r.geojson){
+  try{
+   L.geoJSON(r.geojson,{
+    pointToLayer:(feature,latlng)=>L.circleMarker(latlng,{radius:7})
+   }).eachLayer(layer=>{
+    if(layer instanceof L.Marker && !(layer instanceof L.CircleMarker)){
+     const p=layer.getLatLng();
+     showPoint(p.lat,p.lng,'已读取档案坐标。');
+    }else drawnItems.addLayer(layer);
+   });
+   const b=drawnItems.getBounds();
+   if(b.isValid())map.fitBounds(b);
+  }catch(e){console.warn(e);}
+ }
+ if(r.lat!=null&&r.lon!=null&&!marker)showPoint(r.lat,r.lon,'已读取档案坐标。');
+ refreshList();
+ updateArea();
+ $('checkResult').innerText='';
+}
+function saveRecord(){
+ const data=getForm();
+ if(!data.supplier&&!data.forest){
+  if(!confirm('供应商名称和林地名称都为空，仍要保存吗？'))return;
+ }
+ let r=records.find(x=>x.id===currentId);
+ if(!r){r=blankRecord();records.push(r);currentId=r.id;}
+ Object.assign(r,data);
+ const lat=parseFloat($('lat').value),lon=parseFloat($('lon').value);
+ r.lat=Number.isFinite(lat)?lat:null;
+ r.lon=Number.isFinite(lon)?lon:null;
+ r.geojson=drawnItems.toGeoJSON();
+ r.updated=new Date().toISOString();
+ if(marker&&r.lat===null){
+  const p=marker.getLatLng();r.lat=p.lat;r.lon=p.lng;
+ }
+ writeDB();
+ refreshList();
+ $('recordSelect').value=currentId;
+ alert('档案已保存。');
+}
+function saveMapToRecord(){
+ if(!currentId){alert('请先保存或选择一个档案。');return;}
+ const r=records.find(x=>x.id===currentId);
+ if(!r)return;
+ r.geojson=drawnItems.toGeoJSON();
+ const lat=parseFloat($('lat').value),lon=parseFloat($('lon').value);
+ if(Number.isFinite(lat)&&Number.isFinite(lon)){r.lat=lat;r.lon=lon;}
+ r.updated=new Date().toISOString();
+ writeDB();
+ alert('地图和坐标已保存到当前档案。');
+}
+function deleteRecord(){
+ if(!currentId){alert('请先选择一个档案。');return;}
+ if(!confirm('确定删除当前档案？删除前建议先下载备份。'))return;
+ records=records.filter(x=>x.id!==currentId);
+ currentId=null;
+ writeDB();newRecord();
+ alert('档案已删除。');
+}
+function loadLegacy(){
+ const old=localStorage.getItem('eudr_forest_info');
+ if(!old||records.length)return;
+ try{
+  const d=JSON.parse(old);
+  const r=Object.assign(blankRecord(),d);
+  records.push(r);writeDB();
+  alert('已将旧版本的一份资料转入新档案。');
+ }catch(e){}
+}
+function checkRecord(){
+ const d=getForm();
+ const issues=[];
+ ['supplier','forest','country','province','city','woodType','woodSource','documents'].forEach(k=>{
+  if(!d[k])issues.push('缺少：'+({
+   supplier:'供应商名称',forest:'林地名称',country:'国家',
+   province:'省份 / 州',city:'城市 / 县',woodType:'木材品种',
+   woodSource:'木材来源',documents:'证明文件情况'
+  })[k]);
+ });
+ const lat=parseFloat($('lat').value),lon=parseFloat($('lon').value);
+ if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)issues.push('缺少有效经纬度');
+ if(drawnItems.getLayers().length===0)issues.push('尚未绘制林地边界');
+ if(issues.length){
+  $('checkResult').innerText='资料待补充：\n- '+issues.join('\n- ');
+ }else{
+  $('checkResult').innerText='填写项目初步完整。仍需人工核实坐标、边界及供应商证明文件。';
+ }
+}
 
 function showPoint(lat,lon,message){
  if(marker)map.removeLayer(marker);
  marker=L.marker([lat,lon]).addTo(map);
  map.setView([lat,lon],15);
- document.getElementById('lat').value=lat.toFixed(7);
- document.getElementById('lon').value=lon.toFixed(7);
- document.getElementById('result').innerText=
-  message||('纬度：'+lat.toFixed(7)+'\n经度：'+lon.toFixed(7));
+ $('lat').value=Number(lat).toFixed(7);
+ $('lon').value=Number(lon).toFixed(7);
+ $('result').innerText=message||('纬度：'+lat+'\n经度：'+lon);
 }
-
-map.on('click',function(e){
- showPoint(e.latlng.lat,e.latlng.lng,'已选择地图位置。请核对该位置是否对应真实林地。');
-});
-
-function locate(){
- const lat=Number(document.getElementById('lat').value);
- const lon=Number(document.getElementById('lon').value);
+function validCoords(){
+ const lat=Number($('lat').value),lon=Number($('lon').value);
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
-  alert('请输入有效的纬度和经度');return;
+  alert('请输入有效的纬度和经度。');return null;
  }
- showPoint(lat,lon,'地图已定位。\n纬度：'+lat+'\n经度：'+lon);
+ return [lat,lon];
 }
-
+function locate(){
+ const p=validCoords();if(!p)return;
+ showPoint(p[0],p[1],'地图已定位。\n纬度：'+p[0]+'\n经度：'+p[1]);
+}
 function gps(){
- if(!navigator.geolocation){alert('浏览器不支持定位');return;}
+ if(!navigator.geolocation){alert('浏览器不支持定位。');return;}
  navigator.geolocation.getCurrentPosition(p=>{
   showPoint(p.coords.latitude,p.coords.longitude,
-   '手机定位成功，精度约 '+Math.round(p.coords.accuracy)+' 米。\n请注意：设备定位点不一定是林地位置。');
- },()=>alert('定位失败，请检查浏览器定位权限'),{enableHighAccuracy:true});
+   '手机定位成功，精度约 '+Math.round(p.coords.accuracy)+' 米。\n设备位置不一定是林地位置。');
+ },()=>alert('定位失败，请检查浏览器定位权限。'),{enableHighAccuracy:true,timeout:15000});
 }
 
+/* GCJ-02 转 WGS84：近似算法 */
 const PI=Math.PI,A=6378245.0,EE=0.00669342162296594323;
 function outChina(lat,lon){
  return lon<72.004||lon>137.8347||lat<0.8293||lat>55.8271;
@@ -164,101 +432,182 @@ function wgsToGcj(lat,lon){
  return [lat+dLat,lon+dLon];
 }
 function convert(){
- const lat=Number(document.getElementById('lat').value);
- const lon=Number(document.getElementById('lon').value);
- if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
-  alert('请先输入有效坐标');return;
- }
+ const p=validCoords();if(!p)return;
+ const [lat,lon]=p;
  let a=lat,b=lon;
  if(!outChina(lat,lon)){
   for(let i=0;i<8;i++){
-   const p=wgsToGcj(a,b);
-   a-=p[0]-lat;
-   b-=p[1]-lon;
+   const q=wgsToGcj(a,b);a-=q[0]-lat;b-=q[1]-lon;
   }
  }
- showPoint(a,b,'近似 WGS84 转换结果：\n纬度：'+a.toFixed(7)+'\n经度：'+b.toFixed(7)+'\n请核实原始坐标系及转换结果。');
+ showPoint(a,b,'近似 WGS84 转换结果：\n纬度：'+a.toFixed(7)+'\n经度：'+b.toFixed(7)+'\n请确认原始坐标确实为 GCJ-02。');
 }
 
-function saveInfo(){
- const data={
-  supplier:supplier.value,
-  forest:forest.value,
-  country:country.value,
-  province:province.value,
-  city:city.value,
-  notes:notes.value
- };
- localStorage.setItem('eudr_forest_info',JSON.stringify(data));
- alert('资料已保存到当前浏览器。');
-}
-function loadInfo(){
- const data=JSON.parse(localStorage.getItem('eudr_forest_info')||'null');
- if(!data){alert('没有找到已保存的资料');return;}
- supplier.value=data.supplier||'';
- forest.value=data.forest||'';
- country.value=data.country||'';
- province.value=data.province||'';
- city.value=data.city||'';
- notes.value=data.notes||'';
- alert('资料已读取。');
+/* 手动地址反查：单次查询，不做自动批量请求 */
+async function reverseAddress(){
+ const p=validCoords();if(!p)return;
+ const now=Date.now();
+ if(now-lastReverseQuery<1100){
+  alert('请稍等片刻再查询，避免过于频繁访问公共服务。');return;
+ }
+ lastReverseQuery=now;
+ $('result').innerText='正在查询附近地址，请稍候……';
+ try{
+  const url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+
+   encodeURIComponent(p[0])+'&lon='+encodeURIComponent(p[1])+'&zoom=10&addressdetails=1';
+  const response=await fetch(url,{headers:{'Accept':'application/json'}});
+  if(!response.ok)throw new Error('服务暂不可用，HTTP '+response.status);
+  const data=await response.json();
+  const a=data.address||{};
+  const country=a.country||'';
+  const province=a.state||a.province||a.region||'';
+  const city=a.city||a.town||a.county||a.municipality||'';
+  const district=a.suburb||a.city_district||a.village||'';
+  const display=data.display_name||'没有返回地址';
+  $('result').innerText='附近地址查询结果：\n'+display+
+   '\n\n国家：'+country+'\n省份 / 州：'+province+
+   '\n城市 / 县：'+city+'\n乡镇 / 区域：'+district+
+   '\n\n提醒：这是地图地址反查结果，不是林场名称证明。请人工核实。';
+  if(country&&!$('country').value)$('country').value=country;
+  if(province&&!$('province').value)$('province').value=province;
+  if(city&&!$('city').value)$('city').value=city;
+  const r=records.find(x=>x.id===currentId);
+  if(r)r.address=display;
+ }catch(e){
+  $('result').innerText='地址查询失败：'+e.message+
+   '\n可能原因：网络限制、服务限流或该地区没有可用地址数据。请稍后重试。';
+ }
 }
 
+function updateArea(){
+ let total=0;
+ drawnItems.eachLayer(layer=>{
+  if(layer instanceof L.Polygon)total+=polygonArea(layer);
+ });
+ $('areaResult').innerText=total>0?
+  '当前绘制地块估算总面积：'+(total/10000).toFixed(4)+' 公顷（约 '+Math.round(total)+' 平方米）':
+  '当前地块面积：尚未绘制';
+}
+function polygonArea(layer){
+ const rings=layer.getLatLngs();
+ function ringArea(points){
+  let area=0;
+  if(points.length<3)return 0;
+  const radius=6378137;
+  for(let i=0;i<points.length;i++){
+   const p1=points[i],p2=points[(i+1)%points.length];
+   area+=(p2.lng-p1.lng)*Math.PI/180*
+    (2+Math.sin(p1.lat*Math.PI/180)+Math.sin(p2.lat*Math.PI/180));
+  }
+  return Math.abs(area*radius*radius/2);
+ }
+ let sum=0;
+ function walk(x){
+  if(!Array.isArray(x)||!x.length)return;
+  if(x[0]&&typeof x[0].lat==='number'){sum+=ringArea(x);return;}
+  x.forEach(walk);
+ }
+ walk(rings);
+ return sum;
+}
+function clearMap(){
+ if(!confirm('确定清空当前地图上的所有边界和定位点？'))return;
+ drawnItems.clearLayers();
+ if(marker){map.removeLayer(marker);marker=null;}
+ updateArea();
+}
+
+/* GeoJSON 导出和导入 */
 function exportGeoJSON(){
+ const p=validCoords();
  const features=drawnItems.toGeoJSON().features;
- if(marker){
-  const p=marker.getLatLng();
-  features.push({
-   type:'Feature',
-   properties:{type:'coordinate_point'},
-   geometry:{type:'Point',coordinates:[p.lng,p.lat]}
-  });
+ if(p){
+  features.push({type:'Feature',properties:{type:'coordinate_point'},geometry:{type:'Point',coordinates:[p[1],p[0]]}});
  }
  const data={
   type:'FeatureCollection',
-  properties:{
-   supplier:supplier.value,
-   forest:forest.value,
-   country:country.value,
-   province:province.value,
-   city:city.value,
-   notes:notes.value,
-   coordinate_system:'WGS84 - verify source'
-  },
-  features:features
+  properties:{...getForm(),coordinate_system:'WGS84 - verify source',
+   latitude:p?p[0]:null,longitude:p?p[1]:null},
+  features
  };
- const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/geo+json'});
- const url=URL.createObjectURL(blob);
- const a=document.createElement('a');
- a.href=url;
- a.download='EUDR_forest_data.geojson';
- a.click();
- URL.revokeObjectURL(url);
+ downloadFile(JSON.stringify(data,null,2),'EUDR_forest_data.geojson','application/geo+json');
 }
-
 function importGeoJSON(){
- const file=document.getElementById('geoFile').files[0];
- if(!file){alert('请先选择 GeoJSON 文件');return;}
+ const file=$('geoFile').files[0];
+ if(!file){alert('请先选择 GeoJSON 文件。');return;}
  const reader=new FileReader();
- reader.onload=function(){
+ reader.onload=()=>{
   try{
    const data=JSON.parse(reader.result);
+   if(data.type!=='FeatureCollection'&&data.type!=='Feature'){
+    throw new Error('文件不是标准 GeoJSON Feature 或 FeatureCollection。');
+   }
+   if(!confirm('导入会替换当前地图上的边界，请确认已保存原有地图。'))return;
    drawnItems.clearLayers();
-   const layer=L.geoJSON(data);
-   layer.eachLayer(function(item){
+   if(marker){map.removeLayer(marker);marker=null;}
+   const layer=L.geoJSON(data,{
+    pointToLayer:(feature,latlng)=>L.marker(latlng)
+   });
+   layer.eachLayer(item=>{
     if(item instanceof L.Marker){
      const p=item.getLatLng();
-     showPoint(p.lat,p.lng,'已导入坐标点，请核对。');
-    }else{
-     drawnItems.addLayer(item);
-    }
+     showPoint(p.lat,p.lng,'GeoJSON 坐标点已导入，请核对。');
+    }else drawnItems.addLayer(item);
    });
-   if(layer.getBounds().isValid())map.fitBounds(layer.getBounds());
-   alert('GeoJSON 导入完成，请核对坐标系和地块边界。');
-  }catch(e){alert('文件读取失败，请确认是有效的 GeoJSON 文件。');}
+   const b=layer.getBounds();
+   if(b.isValid())map.fitBounds(b);
+   updateArea();
+   alert('GeoJSON 导入完成。请核对坐标系和地块边界，并保存到当前档案。');
+  }catch(e){alert('导入失败：'+e.message);}
  };
  reader.readAsText(file);
 }
+
+/* 全部档案备份与恢复 */
+function backupAll(){
+ const data={app:'EUDR Forest Tool',version:2,exported:new Date().toISOString(),records};
+ downloadFile(JSON.stringify(data,null,2),'EUDR_all_records_backup.json','application/json');
+}
+function restoreAll(){
+ const file=$('backupFile').files[0];
+ if(!file){alert('请先选择备份 JSON 文件。');return;}
+ if(!confirm('恢复将覆盖当前浏览器中的全部档案。建议先下载当前备份。确定继续？'))return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  try{
+   const data=JSON.parse(reader.result);
+   const list=Array.isArray(data)?data:data.records;
+   if(!Array.isArray(list))throw new Error('没有找到档案列表');
+   if(!list.every(r=>r&&r.id))throw new Error('备份文件格式不正确');
+   records=list;
+   currentId=null;
+   writeDB();newRecord();
+   alert('恢复完成，共读取 '+records.length+' 份档案。');
+  }catch(e){alert('恢复失败：'+e.message);}
+ };
+ reader.readAsText(file);
+}
+function exportCSV(){
+ const headers=['供应商名称','林地名称','国家','省份','城市','木材品种','木材来源','批次','联系人','证明文件情况','纬度','经度','备注'];
+ const keys=['supplier','forest','country','province','city','woodType','woodSource','batch','contact','documents','lat','lon','notes'];
+ const rows=[headers,...records.map(r=>keys.map(k=>r[k]??''))];
+ const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ downloadFile(csv,'EUDR_forest_records.csv','text/csv;charset=utf-8');
+}
+function downloadFile(content,name,type){
+ const blob=new Blob([content],{type});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;a.download=name;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+readDB();
+loadLegacy();
+if(records.length)openRecord(records[0].id);
+else newRecord();
+setTimeout(()=>map.invalidateSize(),300);
 </script>
 </body>
 </html>
